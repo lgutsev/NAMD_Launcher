@@ -143,6 +143,7 @@ def _load_stage_modules() -> None:
         "scfsummary",
         "render",
         "toolchain",
+        "wavecars",
     ):
         try:
             __import__(f"namd_launcher.{name}")
