@@ -108,6 +108,14 @@ cluster job).
 - Scheduler profiles use the **identical YAML schema** as an InterfaceForge
   profile, so one file drives both tools.
 
+## Calculation packages
+
+A package that runs NAMD windows on a cluster pins a tag or commit of this
+repository and calls `inamd window slice`, `inamd scf summary`,
+`inamd render campaign`, `inamd hfnamd record` and `inamd env record` instead
+of copying helper scripts. See [`docs/desk-packages.md`](docs/desk-packages.md)
+for the command table and the short bootstrap a package keeps.
+
 ## Layout
 
 | path | what |
@@ -115,7 +123,7 @@ cluster job).
 | `src/namd_launcher/` | the launcher (MIT) |
 | `src/namd_launcher/templates/` | `namd_campaign.yaml`, profiles, `INCAR.nac`, `inp.{dish,fssh}`, CA-NAC input template |
 | `third_party/` | pointers + `fetch.sh` only — no engine code is redistributed |
-| `docs/` | [workflow](docs/workflow.md), [Hefei-NAMD](docs/hefei-namd.md), [CA-NAC](docs/ca-nac.md), [N2AMD](docs/n2amd.md), [InterfaceForge integration](docs/interfaceforge-integration.md) |
+| `docs/` | [workflow](docs/workflow.md), [Hefei-NAMD](docs/hefei-namd.md), [CA-NAC](docs/ca-nac.md), [value checks](docs/checks.md), [N2AMD](docs/n2amd.md), [InterfaceForge integration](docs/interfaceforge-integration.md), [calculation packages](docs/desk-packages.md) |
 
 ## Status
 

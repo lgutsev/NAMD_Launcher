@@ -134,6 +134,20 @@ Ports `SHPROP_avg.sh` + `plot_SHPROP_data.py`.
   lists them in `shprop_fit.json` (`skipped_incomplete`) and WARNs. The mean is
   a running sum, one file at a time (a 10⁷-step SHPROP is ~0.5 GB).
 
+## Package helpers
+
+Outside the stage DAG: small tools a calculation package calls instead of
+carrying its own scripts (see [desk-packages.md](desk-packages.md)).
+
+- `inamd window {slice,info}` — cut frames F..L of a long XDATCAR into a
+  window, with source and output sha256 (or only hash the slice).
+- `inamd scf summary` — convergence, band edges and PROCAR band character of
+  the snapshot single points.
+- `inamd render {campaign,get}` — one window's `namd_campaign.yaml` from a
+  template and a JSON window table.
+- `inamd hfnamd {record,build}`, `inamd env record` — record the hfnamd binary
+  and the Python/engine environment under `tools/`.
+
 ## Whole-campaign
 
 - `inamd audit` — every stage audit, rolled up.
