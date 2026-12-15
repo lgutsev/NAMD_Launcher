@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -681,6 +682,46 @@ def _frames(text: str | None) -> list[int]:
     return [int(x) for x in text.split(",") if x.strip()] if text else []
 
 
+def _cmd_gate(args: argparse.Namespace) -> int:
+    from . import gates
+
+    if args.check_command == "accepted":
+        out = gates.check_accepted(args.name, args.report, args.accepted)
+    elif args.check_command == "scf":
+        vbm, snapshots = args.vbm, args.snapshots
+        if vbm is None or snapshots is None:
+            campaign = load_campaign(args.campaign)
+            vbm = vbm if vbm is not None else campaign.bands.get("vbm")
+            snapshots = snapshots or campaign.stage_dir("snapshots")
+        if vbm is None:
+            raise ValueError("--vbm is needed (or bands.vbm in the campaign)")
+        nelect = args.nelect if args.nelect is not None else 2 * int(vbm)
+        out = gates.check_scf(
+            snapshots, first=args.first, last=args.last, vbm=int(vbm), nelect=nelect, digits=args.digits,
+            summary_out=args.summary_out,
+        )
+    else:
+        defaults = {}
+        if args.nsample is None or args.max_start is None:
+            defaults = gates.inicon_defaults(load_campaign(args.campaign))
+        path = args.inicon
+        if path is None:
+            path = Path(args.campaign).resolve().parent / "namd" / "INICON"
+        bands = {int(b) for b in args.bands.split(",")} if args.bands else defaults.get("bands")
+        out = gates.check_inicon(
+            path,
+            nsample=args.nsample if args.nsample is not None else defaults["nsample"],
+            max_start=args.max_start if args.max_start is not None else defaults["max_start"],
+            bands=bands,
+        )
+    if args.out:
+        if os.path.exists(args.out):
+            raise SafetyError(f"{args.out} exists; never overwritten")
+        Path(args.out).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
+    _json(out)
+    return 0 if out["status"] in ("PASS", "ACCEPTED") else 3
+
+
 def _cmd(args: argparse.Namespace) -> int:
     campaign = load_campaign(args.campaign)
     if args.check_command == "edges":
@@ -710,3 +751,31 @@ def _register(commands: Any, add_campaign_option: Any) -> None:
     nacp.add_argument("--energy-tol", type=float, default=1e-3, help="EIGTXT vs EIGENVAL tolerance (eV)")
     nacp.add_argument("--strict", action="store_true", help="exit non-zero on WARN as well as FAIL")
     nacp.set_defaults(func=_cmd)
+
+    scf = sub.add_parser("scf", help="A chunk of single points: converged, NELECT, VBM occupied and CBM empty")
+    add_campaign_option(scf)
+    scf.add_argument("--snapshots", help="folder of NNN/ frames (default: the campaign's snapshots/)")
+    scf.add_argument("--first", type=int, required=True)
+    scf.add_argument("--last", type=int, required=True)
+    scf.add_argument("--vbm", type=int, help="VBM band (default: the campaign's bands.vbm)")
+    scf.add_argument("--nelect", type=float, help="expected NELECT (default: 2 x VBM)")
+    scf.add_argument("--digits", type=int, default=3)
+    scf.add_argument("--summary-out", help="also write the full scf summary JSON here (never overwritten)")
+    scf.add_argument("--out", help="write the report here (never overwritten)")
+    scf.set_defaults(func=_cmd_gate)
+
+    ini = sub.add_parser("inicon", help="INICON before hfnamd: rows, distinct starts in range, start bands")
+    add_campaign_option(ini)
+    ini.add_argument("--inicon", help="file to check (default: namd/INICON next to the campaign)")
+    ini.add_argument("--nsample", type=int, help="expected rows (default: inicon.nsample)")
+    ini.add_argument("--max-start", type=int, help="last allowed start (default: inicon.tmax, capped at namd.nsw)")
+    ini.add_argument("--bands", help="allowed start bands, e.g. 730 (default: inicon.band_min..band_max)")
+    ini.add_argument("--out", help="write the report here (never overwritten)")
+    ini.set_defaults(func=_cmd_gate)
+
+    acc = sub.add_parser("accepted", help="Gate: a check report is PASS, or its sha256 is accepted in a TSV")
+    acc.add_argument("name", help="check name as listed in the TSV (edges, nac, ...)")
+    acc.add_argument("report", help="the check's JSON report")
+    acc.add_argument("--accepted", help="TSV: check, report_sha256, reason")
+    acc.add_argument("--out", help="write the result here (never overwritten)")
+    acc.set_defaults(func=_cmd_gate)
