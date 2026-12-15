@@ -273,6 +273,16 @@ def _cmd(args: argparse.Namespace) -> int:
         _json(run_nac(campaign, execute=args.execute, allow_missing=args.allow_missing))
     elif cmd == "collect":
         _json(collect_nac(campaign, force=args.force))
+    elif cmd == "rewindow":
+        from .rewindow import rewindow, verify_rewindow
+
+        if args.verify:
+            out = verify_rewindow(campaign)
+            _json(out)
+            return 0 if out["status"] == "PASS" else 3
+        if not args.source:
+            raise ValueError("give --from SOURCE_CAMPAIGN_DIR, or --verify after CA-NAC ran")
+        _json(rewindow(campaign, args.source))
     else:
         _json(audit_nac(campaign))
     return 0
@@ -300,6 +310,11 @@ def _register(commands: Any, add_campaign_option: Any) -> None:
     add_campaign_option(collect)
     collect.add_argument("--force", action="store_true")
     collect.set_defaults(func=_cmd)
+    rew = sub.add_parser("rewindow", help="New band window from another campaign's stored CA-NAC caches")
+    add_campaign_option(rew)
+    rew.add_argument("--from", dest="source", help="source campaign directory (its snapshots hold the caches)")
+    rew.add_argument("--verify", action="store_true", help="after CA-NAC: source caches unchanged, CAnac_* written")
+    rew.set_defaults(func=_cmd)
     audit = sub.add_parser("audit", help="Check collected NAC inputs")
     add_campaign_option(audit)
     audit.set_defaults(func=_cmd)
