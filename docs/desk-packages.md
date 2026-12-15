@@ -19,6 +19,15 @@ Launcher commit or tag** and calls `inamd`.
 | `bash setup_hfnamd.sh existing BIN "MODULES" "LAUNCH"` | `inamd hfnamd record BIN --modules "MODULES" --launch "LAUNCH" --home .` |
 | `bash setup_hfnamd.sh build "MODULES" "LAUNCH"` | `inamd hfnamd build --modules "MODULES" --launch "LAUNCH" --home .` |
 | version/commit block at the end of `setup_env.sh` | `inamd env record --home . --repo tools/NAMD_Launcher` |
+| `frame_done` / partial-move loop in the job script's `scf_range` | `inamd scf pending SNAP --first F --last L --move-partial --list` |
+| `ln -f` of INCAR/KPOINTS/POTCAR into every frame | `inamd scf hardlink SNAP` |
+| inline NELECT / VBM-occupied / CBM-empty assertions per chunk | `inamd check scf --snapshots SNAP --first F --last L --vbm V --nelect N` |
+| `check_ok` (PASS or sha256 in `ACCEPTED_CHECKS.tsv`) | `inamd check accepted NAME REPORT --accepted ACCEPTED_CHECKS.tsv` |
+| inline INICON assertions before hfnamd | `inamd check inicon` (defaults from the campaign) |
+| step 9 WAVECAR removal | `inamd wavecars remove --accepted ACCEPTED_CHECKS.tsv [--execute]` |
+| step 10 four-band combine from caches | `inamd nac rewindow --from SOURCE`, CA-NAC, then `inamd nac rewindow --verify` |
+| `task = 10 x window + step` arithmetic | `inamd tasks map --windows K --block 10 --extra E --task T` |
+| pooling τ by hand | `inamd pool W1 W2 ... --out pooled.json` |
 
 Outputs are the same files with the same content: a slice, the SCF summary
 JSON and a rendered campaign are byte-identical to what the scripts wrote, so a
@@ -30,6 +39,23 @@ overwrite an existing output; errors go to stderr as `ERROR: ...` with exit 2.
 These commands need Python ≥ 3.10 with NAMD Launcher installed, so call them
 through the package's environment (`"$env/bin/inamd"`, or `inamd` after
 `conda activate`), not the cluster's system `python3`.
+
+Gates exit 0 on PASS (or ACCEPTED) and 3 otherwise, so a job script can
+write `inamd check accepted nac nac/check_nac.json --accepted ACCEPTED_CHECKS.tsv || exit 1`.
+Mutating commands (`scf pending --move-partial`, `scf hardlink`,
+`wavecars remove --execute`, `nac rewindow`) never overwrite or delete
+anything except, for `wavecars remove --execute`, the WAVECARs it logs first.
+
+## A resumable SCF chunk
+
+```bash
+inamd scf hardlink "$snap"                      # once, after `inamd snapshots prepare`
+for d in $(inamd scf pending "$snap" --first 1 --last 100 --move-partial --list); do
+  (cd "$d" && srun --kill-on-bad-exit=1 -n "$SLURM_NTASKS" vasp_gam > vasp.out 2>&1) || exit 1
+done
+inamd check scf --snapshots "$snap" --first 1 --last 100 --vbm "$vbm" --nelect "$nelect" \
+  --summary-out scf_summary_001_100.json --out SCF_CHECK_001_100.json
+```
 
 ## Bootstrap a package keeps
 

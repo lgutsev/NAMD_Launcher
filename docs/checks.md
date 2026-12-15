@@ -54,3 +54,21 @@ job, not on a login node.
 - **Spikes:** max/median of |d_ij| ≤ 50, otherwise WARN with the rows; real crossings give spikes, so read them.
 - **Energies:** each EIGTXT row is compared with frame i+1's EIGENVAL, and with the mean of frames i+1 and i+2. The
   better alignment is reported: ≤ `--energy-tol` (1 meV) passes, ≤ 50 meV warns, above that fails.
+
+## `check scf`, `check inicon`, `check accepted`
+
+Gates rather than value reads; see [desk-packages.md](desk-packages.md).
+
+- `check scf --first F --last L [--snapshots DIR] [--vbm V] [--nelect N]`:
+  every frame converged (EDIFF + General timing), NELECT equal to N (default
+  2 x VBM) and band V occupied (> 0.99) and V+1 empty (< 0.01) in every frame.
+- `check inicon`: `namd/INICON` has `inicon.nsample` rows, distinct start
+  steps in [2, `inicon.tmax`] (capped at `namd.nsw` for DISH) and start bands
+  in `inicon.band_min..band_max`; `--bands` narrows that (e.g. to the CBM).
+- `check accepted NAME REPORT --accepted TSV`: PASS when the report says PASS;
+  ACCEPTED when the report's exact sha256 is listed for NAME in the TSV
+  (`check<TAB>report_sha256<TAB>reason`); FAIL otherwise. A new report (a
+  rerun) has a new sha256 and must be accepted again.
+
+All three exit 0 on PASS/ACCEPTED and 3 otherwise; `--out` writes the report
+once.

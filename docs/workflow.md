@@ -147,6 +147,18 @@ carrying its own scripts (see [desk-packages.md](desk-packages.md)).
   template and a JSON window table.
 - `inamd hfnamd {record,build}`, `inamd env record` — record the hfnamd binary
   and the Python/engine environment under `tools/`.
+- `inamd scf {pending,hardlink}` — resumable single points: skip converged
+  frames, move interrupted outputs to `partial_<UTC>/`, refuse NELM frames,
+  hard-link the shared inputs.
+- `inamd check {scf,inicon,accepted}` — gates: a converged SCF chunk with the
+  right occupations, a valid INICON before hfnamd, and "PASS or accepted by
+  sha256" before a stage that depends on a value check.
+- `inamd nac rewindow` — a new band window from another campaign's stored
+  CA-NAC caches (combine only), with a cache hash before and after.
+- `inamd wavecars remove` — gated, logged WAVECAR removal (dry run unless
+  `--execute`).
+- `inamd tasks map`, `inamd pool` — array task map of a multi-window package,
+  and τ pooled over windows of one system (mean, SD, SE).
 
 ## Whole-campaign
 
