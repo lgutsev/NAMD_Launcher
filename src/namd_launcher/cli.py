@@ -137,6 +137,8 @@ def _load_stage_modules() -> None:
         "shprop",
         "ksplot",
         "n2amd",
+        "efield",
+        "lmi",
         "audit",
     ):
         try:

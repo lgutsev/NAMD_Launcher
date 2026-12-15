@@ -116,3 +116,23 @@ analysis:
   fit_time_unit: ns          # x-axis unit for exp(-t/A)
   model: single_exp
   normalize: true
+
+# ---------------------------------------------------------------------------
+# OPTIONAL -- static slab bias (pathway B). Leave this commented out for a
+# normal zero-field campaign; an absent block changes nothing anywhere.
+#
+# Recomputes the electronic structure of the EXISTING snapshot geometries under
+# a static field. It never generates biased AIMD, and it never decides which
+# sign drives electrons toward the acceptor -- you verify that from the
+# planar-averaged LOCPOT. See docs/external_fields.md before enabling.
+# ---------------------------------------------------------------------------
+# external_field:
+#   mode: static_vasp          # none (default) | static_vasp
+#   vacuum_axis: z             # REQUIRED: x | y | z -- never inferred
+#   efield: 0.010              # MAGNITUDE in eV/Angstrom; the branch sets the sign
+#   branches: [minus, zero, plus]
+#   ldipol: true               # sawtooth dipole correction; disabling it is refused
+#   # idipol: 3                # optional; must agree with vacuum_axis (x=1, y=2, z=3)
+#   # dipol: [0.5, 0.5, 0.75]  # optional dipole centre; recommended for a slab
+#   frames: [1, 40]            # small validation window first; null = whole trajectory
+#   sign_convention_verified: false   # set true only after checking the LOCPOT

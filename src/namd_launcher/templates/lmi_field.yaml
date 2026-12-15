@@ -1,0 +1,86 @@
+# ===========================================================================
+# NAMD-LMI field configuration -- RESEARCH PREVIEW / DESIGN STUB
+#
+# This is pathway C in docs/external_fields.md: a TIME-DEPENDENT external-field
+# coupling added to the NAMD Hamiltonian. It is deliberately a separate file
+# from namd_campaign.yaml, because it is NOT part of the production workflow and
+# must never be mistaken for the static VASP slab bias (pathway B).
+#
+#   B (static VASP field)  recomputes every KS state under a static slab
+#                          potential, on a fixed nuclear trajectory.
+#   C (this file)          leaves the KS states alone and adds a time-dependent
+#                          light-matter coupling to the NAMD Hamiltonian.
+#
+# They are NOT interchangeable. See docs/namd-lmi.md.
+#
+# Nothing here runs. `inamd lmi validate` parses and checks this file;
+# `inamd lmi export` writes it next to a design note. No dynamics is performed
+# by NAMD Launcher, and no light-matter engine is bundled or resolved.
+#
+# Three worked examples follow as separate YAML documents:
+#   1. zero field (control)
+#   2. a finite time-dependent field (Gaussian pulse)
+#   3. the same pulse with the field direction reversed
+# ===========================================================================
+
+schema_version: 1
+lmi:
+  name: zero-field control
+  enabled: false              # opt-in boundary; nothing runs in this release either way
+  gauge: length               # length (transition dipole) | velocity (momentum)
+  polarization: [0.0, 0.0, 1.0]
+  field:
+    kind: zero                # zero | cw | gaussian_pulse
+    amplitude_ev_per_angstrom: 0.0
+    sign: 1                   # +1 | -1 -- reverses the field direction
+  matrix_elements:
+    source: none              # waveder | vaspwfc | none
+    note: >-
+      A zero-field run needs no light-matter matrix elements; it must reproduce
+      the existing zero-field NAMD result and exists to prove exactly that.
+
+---
+
+schema_version: 1
+lmi:
+  name: finite time-dependent field (Gaussian pulse)
+  enabled: false
+  gauge: length
+  polarization: [0.0, 0.0, 1.0]
+  field:
+    kind: gaussian_pulse
+    amplitude_ev_per_angstrom: 0.005   # peak field; NOT a device bias (see docs/namd-lmi.md)
+    photon_energy_ev: 1.60             # carrier photon energy
+    fwhm_fs: 20.0                      # intensity envelope FWHM
+    t0_fs: 50.0                        # pulse centre, in NAMD time
+    phase_rad: 0.0
+    sign: 1
+  matrix_elements:
+    source: waveder
+    note: >-
+      Requires per-frame transition dipole (length gauge) or momentum (velocity
+      gauge) matrix elements between the active KS states, on the same band
+      window and with the same phase/state-ordering convention as NATXT.
+
+---
+
+schema_version: 1
+lmi:
+  name: reversed field direction
+  enabled: false
+  gauge: length
+  polarization: [0.0, 0.0, 1.0]
+  field:
+    kind: gaussian_pulse
+    amplitude_ev_per_angstrom: 0.005
+    photon_energy_ev: 1.60
+    fwhm_fs: 20.0
+    t0_fs: 50.0
+    phase_rad: 0.0
+    sign: -1                           # identical to example 2, direction reversed
+  matrix_elements:
+    source: waveder
+    note: >-
+      Reversing `sign` (or `polarization`) flips the field direction. For an
+      oscillatory field this is equivalent to a pi phase shift; it is NOT the
+      same experiment as reversing a static bias in pathway B.

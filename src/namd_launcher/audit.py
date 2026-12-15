@@ -65,6 +65,23 @@ def campaign_audit(campaign: Campaign) -> dict[str, Any]:
                 "next": hint,
             }
         )
+    # Opt-in only: a zero-field campaign's rollup is exactly what it always was.
+    if campaign.field_mode != "none":
+        try:
+            from .efield import audit_efield
+
+            result = audit_efield(campaign)
+        except Exception as exc:  # noqa: BLE001 -- a broken optional stage must not hide the rest
+            result = {"status": "ERROR", "summary": f"{type(exc).__name__}: {exc}"}
+        stages.append(
+            {
+                "stage": "efield",
+                "status": result.get("status", "PENDING"),
+                "summary": result.get("summary", ""),
+                "next": "inamd efield plan / prepare (optional static-bias pathway)",
+            }
+        )
+
     overall = _overall(s["status"] for s in stages)
     return {
         "schema_version": 1,

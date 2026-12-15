@@ -43,7 +43,7 @@ def build_plan(campaign: Campaign) -> dict[str, Any]:
                 "status": (audit or {}).get("status", "PENDING"),
             }
         )
-    return {
+    plan = {
         "schema_version": 1,
         "namdforge_version": __version__,
         "project": campaign.name,
@@ -58,6 +58,21 @@ def build_plan(campaign: Campaign) -> dict[str, Any]:
         "namd_algo": campaign.namd["algo"],
         "stages": stages,
     }
+    # Opt-in only: a zero-field campaign's plan is byte-identical to what it was
+    # before the external-field pathways existed.
+    if campaign.field_mode != "none":
+        field = campaign.external_field
+        plan["external_field"] = {
+            "mode": field["mode"],
+            "vacuum_axis": field["vacuum_axis"],
+            "idipol": field["idipol"],
+            "ldipol": field["ldipol"],
+            "efield_magnitude_ev_per_angstrom": field["efield"],
+            "branches": list(field["branches"]),
+            "sign_convention_verified": field["sign_convention_verified"],
+            "note": "future-testing pathway; not part of the production DAG (docs/external_fields.md)",
+        }
+    return plan
 
 
 def scaffold_layout(root: Path) -> list[str]:

@@ -115,3 +115,112 @@ def write_poscar(traj: Trajectory, frame_index: int, out_path: str | Path, *, co
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out
+
+
+@dataclass(frozen=True)
+class Poscar:
+    """One VASP-5 POSCAR/CONTCAR (or the header block of a LOCPOT/CHGCAR)."""
+
+    comment: str
+    lattice: list[list[float]]  # already multiplied by the scaling factor (Angstrom)
+    species: list[str]
+    counts: list[int]
+    coords: list[list[float]]  # fractional, one [x, y, z] per ion
+    body_start: int  # index of the first line *after* the coordinate block
+
+    @property
+    def n_ions(self) -> int:
+        return sum(self.counts)
+
+    def axis_length(self, axis: int) -> float:
+        """Length of lattice vector ``axis`` (0, 1, 2) in Angstrom."""
+
+        return _norm(self.lattice[axis])
+
+
+def _norm(vector: list[float]) -> float:
+    return sum(component * component for component in vector) ** 0.5
+
+
+def _determinant(matrix: list[list[float]]) -> float:
+    (a, b, c), (d, e, f), (g, h, i) = matrix
+    return a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g)
+
+
+def _invert3(matrix: list[list[float]]) -> list[list[float]]:
+    """Inverse of a 3x3 matrix, without numpy (used for Cartesian POSCARs)."""
+
+    det = _determinant(matrix)
+    if abs(det) < 1e-30:
+        raise ValueError("singular lattice matrix")
+    (a, b, c), (d, e, f), (g, h, i) = matrix
+    cofactors = [
+        [e * i - f * h, c * h - b * i, b * f - c * e],
+        [f * g - d * i, a * i - c * g, c * d - a * f],
+        [d * h - e * g, b * g - a * h, a * e - b * d],
+    ]
+    return [[value / det for value in row] for row in cofactors]
+
+
+def parse_poscar_lines(lines: list[str], *, where: str = "<poscar>") -> Poscar:
+    """Parse a POSCAR header from already-split lines.
+
+    Shared by :func:`read_poscar` and the LOCPOT reader, which needs to know
+    where the coordinate block ends so it can find the charge-density grid.
+    """
+
+    if len(lines) < 8:
+        raise ValueError(f"{where}: too short to be a POSCAR")
+    comment = lines[0].strip()
+    scale = float(lines[1].split()[0])
+    raw_lattice = [_floats(lines[2]), _floats(lines[3]), _floats(lines[4])]
+    for row in raw_lattice:
+        if len(row) < 3:
+            raise ValueError(f"{where}: malformed lattice vector")
+    if scale < 0:
+        # A negative scaling factor is the target cell *volume* (VASP convention).
+        volume = abs(_determinant(raw_lattice))
+        if volume <= 0:
+            raise ValueError(f"{where}: cannot apply a volume scaling factor to a degenerate cell")
+        factor = (abs(scale) / volume) ** (1.0 / 3.0)
+    else:
+        factor = scale
+    lattice = [[component * factor for component in row[:3]] for row in raw_lattice]
+
+    species = lines[5].split()
+    if not species or species[0][0].isdigit():
+        raise ValueError(f"{where}: expected a VASP-5 species line at line 6, got {lines[5]!r}")
+    counts = [int(token) for token in lines[6].split()]
+    n_ions = sum(counts)
+
+    index = 7
+    if lines[index].strip()[:1].lower() == "s":  # Selective dynamics
+        index += 1
+    mode = lines[index].strip()[:1].lower()
+    if mode not in {"d", "c", "k"}:
+        raise ValueError(f"{where}: expected Direct/Cartesian at line {index + 1}, got {lines[index]!r}")
+    index += 1
+
+    coords: list[list[float]] = []
+    for _ in range(n_ions):
+        if index >= len(lines):
+            raise ValueError(f"{where}: truncated coordinate block ({len(coords)}/{n_ions} ions)")
+        coords.append(_floats(lines[index])[:3])
+        index += 1
+
+    if mode in {"c", "k"}:  # Cartesian -> fractional
+        inverse = _invert3(lattice)
+        coords = [
+            [sum(xyz[k] * inverse[k][j] for k in range(3)) for j in range(3)]
+            for xyz in ([value * factor for value in row] for row in coords)
+        ]
+
+    return Poscar(comment, lattice, species, counts, coords, index)
+
+
+def read_poscar(path: str | Path) -> Poscar:
+    """Read a VASP-5 POSCAR/CONTCAR into fractional coordinates."""
+
+    target = Path(path)
+    lines = target.read_text(encoding="utf-8", errors="ignore").splitlines()
+    return parse_poscar_lines(lines, where=str(target))

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +25,25 @@ SCHEMA_VERSION = 1
 NAC_ENGINES = ("ca-nac",)
 NAMD_BRANCHES = ("dev", "master")
 NAMD_ALGORITHMS = ("DISH", "FSSH")
+
+# --------------------------------------------------------------------------- #
+# Optional external-field pathway (see docs/external_fields.md).
+#
+# Entirely opt-in: a campaign with no ``external_field:`` block normalises to
+# ``{"mode": "none"}`` and every other stage behaves exactly as before.
+# --------------------------------------------------------------------------- #
+EXTERNAL_FIELD_MODES = ("none", "static_vasp")
+VACUUM_AXES = ("x", "y", "z")
+FIELD_BRANCHES = ("minus", "zero", "plus")
+
+#: VASP's ``IDIPOL`` selects a *lattice vector*, not a Cartesian direction. For
+#: the usual axis-aligned slab cell the two coincide; ``efield`` WARNs when the
+#: cell is not axis-aligned so this mapping cannot be taken for granted.
+AXIS_TO_IDIPOL = {"x": 1, "y": 2, "z": 3}
+IDIPOL_TO_AXIS = {value: key for key, value in AXIS_TO_IDIPOL.items()}
+
+#: Inert normalisation used whenever no field mode is configured.
+NO_EXTERNAL_FIELD: dict[str, Any] = {"mode": "none"}
 
 
 @dataclass(frozen=True)
@@ -45,9 +64,18 @@ class Campaign:
     namd: dict[str, Any]
     analysis: dict[str, Any]
     raw: dict[str, Any]
+    #: Optional, opt-in external-field block. ``{"mode": "none"}`` (the default)
+    #: means the campaign behaves exactly like a zero-field campaign.
+    external_field: dict[str, Any] = field(default_factory=lambda: dict(NO_EXTERNAL_FIELD))
 
     def stage_dir(self, name: str) -> Path:
         return self.root / name
+
+    @property
+    def field_mode(self) -> str:
+        """``"none"`` unless an external-field pathway is explicitly configured."""
+
+        return str(self.external_field.get("mode", "none"))
 
 
 def _mapping(value: Any, where: str) -> dict[str, Any]:
@@ -249,6 +277,157 @@ def _validate_analysis(analysis: dict[str, Any]) -> dict[str, Any]:
     return analysis
 
 
+def _vector3(value: Any, where: str) -> list[float]:
+    if not isinstance(value, list) or len(value) != 3:
+        raise ConfigurationError(f"{where} must be a list of three numbers")
+    return [_float(item, f"{where}[{i}]") for i, item in enumerate(value)]
+
+
+def _validate_external_field(block: dict[str, Any]) -> dict[str, Any]:
+    """Validate the optional ``external_field:`` block (static VASP slab bias).
+
+    Absent, empty, or ``mode: none`` all normalise to exactly
+    ``{"mode": "none"}``: the block is then completely inert and no other stage
+    sees any difference. Everything here is *structure and agreement* checking.
+    Geometry- and state-dependent refusals (no vacuum detected, snapshots not
+    prepared, biased AIMD requested) belong to the ``efield`` stage, which
+    raises ``SafetyError`` so a mis-set field never silently breaks
+    ``inamd plan`` for the rest of the campaign.
+    """
+
+    mode = str(block.get("mode", "none")).strip().lower()
+    if mode not in EXTERNAL_FIELD_MODES:
+        raise ConfigurationError(f"external_field.mode must be one of {EXTERNAL_FIELD_MODES} (got {mode!r})")
+    if mode == "none":
+        # Inert on purpose: any other key in the block is ignored wholesale so
+        # that turning the mode off can never half-apply a field.
+        return dict(NO_EXTERNAL_FIELD)
+
+    out: dict[str, Any] = {"mode": mode}
+
+    # ---- vacuum axis: required, never inferred, never defaulted to z -------- #
+    raw_axis = block.get("vacuum_axis")
+    if raw_axis is None or not str(raw_axis).strip():
+        raise ConfigurationError(
+            "external_field.vacuum_axis is required when external_field.mode is not 'none'. "
+            "Set it explicitly to x, y or z -- the vacuum direction is never inferred."
+        )
+    axis = str(raw_axis).strip().lower()
+    if axis not in VACUUM_AXES:
+        raise ConfigurationError(f"external_field.vacuum_axis must be one of {VACUUM_AXES} (got {axis!r})")
+    out["vacuum_axis"] = axis
+
+    # ---- IDIPOL: derived from the axis; an explicit value must agree ------- #
+    expected_idipol = AXIS_TO_IDIPOL[axis]
+    if block.get("idipol") is None:
+        out["idipol"] = expected_idipol
+        out["idipol_source"] = "derived from vacuum_axis"
+    else:
+        idipol = _int(block["idipol"], "external_field.idipol")
+        if idipol != expected_idipol:
+            raise ConfigurationError(
+                f"external_field.idipol={idipol} disagrees with external_field.vacuum_axis={axis!r} "
+                f"(expected IDIPOL={expected_idipol}). IDIPOL selects the lattice vector the dipole "
+                "correction and the applied field act along; it must match the vacuum axis."
+            )
+        out["idipol"] = idipol
+        out["idipol_source"] = "explicit (agrees with vacuum_axis)"
+
+    # ---- branches ---------------------------------------------------------- #
+    raw_branches = block.get("branches", list(FIELD_BRANCHES))
+    if not isinstance(raw_branches, list) or not raw_branches:
+        raise ConfigurationError(f"external_field.branches must be a non-empty list drawn from {FIELD_BRANCHES}")
+    selected: set[str] = set()
+    for item in raw_branches:
+        name = str(item).strip().lower()
+        if name not in FIELD_BRANCHES:
+            raise ConfigurationError(
+                f"external_field.branches entries must be one of {FIELD_BRANCHES} (got {item!r})"
+            )
+        selected.add(name)
+    out["branches"] = [name for name in FIELD_BRANCHES if name in selected]
+
+    # ---- field magnitude --------------------------------------------------- #
+    efield = _float(block.get("efield", 0.0), "external_field.efield")
+    if efield < 0:
+        raise ConfigurationError(
+            "external_field.efield is a magnitude in eV/Angstrom and must not be negative. "
+            "The sign is taken from the branch (minus / zero / plus), so that both signs are "
+            "always prepared from one number."
+        )
+    biased = [name for name in out["branches"] if name != "zero"]
+    if efield == 0.0 and biased:
+        raise ConfigurationError(
+            "external_field.efield is 0 but the branches "
+            f"{biased} would be biased. Set a positive magnitude, or restrict branches to ['zero']."
+        )
+    out["efield"] = efield
+
+    out["warn_efield"] = _float(block.get("warn_efield", 0.05), "external_field.warn_efield")
+    out["refuse_efield"] = _float(block.get("refuse_efield", 0.5), "external_field.refuse_efield")
+    if out["warn_efield"] <= 0 or out["refuse_efield"] <= 0:
+        raise ConfigurationError("external_field.warn_efield and refuse_efield must be positive")
+    if out["warn_efield"] > out["refuse_efield"]:
+        raise ConfigurationError(
+            "external_field.warn_efield must not exceed external_field.refuse_efield "
+            f"({out['warn_efield']} > {out['refuse_efield']})"
+        )
+
+    # ---- dipole correction ------------------------------------------------- #
+    out["ldipol"] = _bool(block.get("ldipol", True), "external_field.ldipol")
+    out["allow_ldipol_false"] = _bool(block.get("allow_ldipol_false", False), "external_field.allow_ldipol_false")
+    if block.get("dipol") is None:
+        out["dipol"] = None
+    else:
+        out["dipol"] = _vector3(block["dipol"], "external_field.dipol")
+
+    # ---- geometry source: reused, never re-run ----------------------------- #
+    out["reuse_geometry"] = _bool(block.get("reuse_geometry", True), "external_field.reuse_geometry")
+    out["biased_aimd"] = _bool(block.get("biased_aimd", False), "external_field.biased_aimd")
+
+    # ---- slab / vacuum detection ------------------------------------------- #
+    out["min_vacuum_angstrom"] = _float(block.get("min_vacuum_angstrom", 5.0), "external_field.min_vacuum_angstrom")
+    if out["min_vacuum_angstrom"] < 0:
+        raise ConfigurationError("external_field.min_vacuum_angstrom cannot be negative")
+    out["allow_no_vacuum"] = _bool(block.get("allow_no_vacuum", False), "external_field.allow_no_vacuum")
+
+    # ---- frame selection (the small field-validation window) --------------- #
+    frames = block.get("frames")
+    if frames is None:
+        out["frames"] = None
+    elif isinstance(frames, bool):
+        raise ConfigurationError("external_field.frames must be null, an integer, or an [first, last] pair")
+    elif isinstance(frames, int):
+        if frames < 1:
+            raise ConfigurationError("external_field.frames must be a 1-based frame number")
+        out["frames"] = [frames, frames]
+    elif isinstance(frames, list) and len(frames) == 2:
+        first = _int(frames[0], "external_field.frames[0]")
+        last = _int(frames[1], "external_field.frames[1]")
+        if first < 1 or last < first:
+            raise ConfigurationError("external_field.frames must satisfy 1 <= first <= last")
+        out["frames"] = [first, last]
+    else:
+        raise ConfigurationError("external_field.frames must be null, an integer, or an [first, last] pair")
+
+    # ---- layout + passthrough ---------------------------------------------- #
+    prefix = str(block.get("directory_prefix", "B_field")).strip()
+    if not prefix or any(char in prefix for char in r'/\:*?"<>|' + " "):
+        raise ConfigurationError(
+            "external_field.directory_prefix must be a non-empty name without path separators or spaces"
+        )
+    out["directory_prefix"] = prefix
+
+    extra = _mapping(block.get("incar_extra"), "external_field.incar_extra")
+    out["incar_extra"] = {str(key).upper(): str(value) for key, value in extra.items()}
+
+    # ---- the sign convention is the user's to establish, not ours ---------- #
+    out["sign_convention_verified"] = _bool(
+        block.get("sign_convention_verified", False), "external_field.sign_convention_verified"
+    )
+    return out
+
+
 def _validate_cross_fields(
     snapshots: dict[str, Any],
     nac: dict[str, Any],
@@ -336,6 +515,7 @@ def load_campaign(path: str | Path) -> Campaign:
     inicon = _validate_inicon(_mapping(data.get("inicon"), "inicon"))
     namd = _validate_namd(_mapping(data.get("namd"), "namd"))
     analysis = _validate_analysis(_mapping(data.get("analysis"), "analysis"))
+    external_field = _validate_external_field(_mapping(data.get("external_field"), "external_field"))
     _validate_cross_fields(snapshots, nac, dephasing, inicon, namd)
 
     return Campaign(
@@ -353,6 +533,7 @@ def load_campaign(path: str | Path) -> Campaign:
         namd=namd,
         analysis=analysis,
         raw=raw,
+        external_field=external_field,
     )
 
 
