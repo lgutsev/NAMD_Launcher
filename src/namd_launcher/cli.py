@@ -139,6 +139,10 @@ def _load_stage_modules() -> None:
         "ksplot",
         "n2amd",
         "audit",
+        "window",
+        "scfsummary",
+        "render",
+        "toolchain",
     ):
         try:
             __import__(f"namd_launcher.{name}")
