@@ -144,6 +144,7 @@ def _load_stage_modules() -> None:
         "render",
         "toolchain",
         "wavecars",
+        "multiwindow",
     ):
         try:
             __import__(f"namd_launcher.{name}")
