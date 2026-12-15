@@ -122,6 +122,21 @@ Ports `SHPROP_avg.sh` + `plot_SHPROP_data.py`.
   `analysis.fit_time_unit`). `A` is τ. Writes `shprop_fit.json` (τ, unit, R²)
   and `shprop_fit.png`. WARNs if R² < 0.9.
 
+## Optional · external fields
+
+Not part of the pipeline above and off unless explicitly configured. A campaign
+with no `external_field:` block is unaffected by them in every respect.
+
+- `inamd efield {plan,prepare,launch,locpot,audit}` — recompute the electronic
+  structure of the **existing** snapshot geometries under a static slab bias
+  (`B_field_minus/`, `B_field_zero/`, `B_field_plus/`). No biased AIMD.
+- `inamd lmi {status,plan,validate,export}` — research-preview design stub for a
+  time-dependent light–matter NAMD Hamiltonian.
+
+The two make different physical approximations and are **not**
+interchangeable. See [external_fields.md](external_fields.md) before using
+either.
+
 ## Whole-campaign
 
 - `inamd audit` — every stage audit, rolled up.

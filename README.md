@@ -115,7 +115,7 @@ cluster job).
 | `src/namd_launcher/` | the launcher (MIT) |
 | `src/namd_launcher/templates/` | `namd_campaign.yaml`, profiles, `INCAR.nac`, `inp.{dish,fssh}`, CA-NAC input template |
 | `third_party/` | pointers + `fetch.sh` only — no engine code is redistributed |
-| `docs/` | [workflow](docs/workflow.md), [Hefei-NAMD](docs/hefei-namd.md), [CA-NAC](docs/ca-nac.md), [N2AMD](docs/n2amd.md), [InterfaceForge integration](docs/interfaceforge-integration.md) |
+| `docs/` | [workflow](docs/workflow.md), [Hefei-NAMD](docs/hefei-namd.md), [CA-NAC](docs/ca-nac.md), [external fields](docs/external_fields.md), [NAMD-LMI](docs/namd-lmi.md), [N2AMD](docs/n2amd.md), [InterfaceForge integration](docs/interfaceforge-integration.md) |
 
 ## Status
 
@@ -127,3 +127,10 @@ committing an allocation.
 
 N²AMD commands are research-preview scoping aids only. Production campaigns
 must use `nac.engine: ca-nac`.
+
+Two **optional, opt-in external-field pathways** are documented in
+[`docs/external_fields.md`](docs/external_fields.md): a static VASP slab bias on
+an existing trajectory (`inamd efield`) and a time-dependent light–matter
+pathway (`inamd lmi`, design stub only). They are future-testing capabilities —
+a campaign without an `external_field:` block behaves exactly as before, and no
+field-dependent result has been produced.
