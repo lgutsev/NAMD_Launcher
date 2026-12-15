@@ -78,7 +78,7 @@ def read_poscar(path: Path) -> tuple[list[str], list[float]]:
     if lines[i].strip()[:1] in "sS":
         i += 1
     direct = lines[i].strip()[:1] in "dD"
-    elements = [n for n, c in zip(names, counts) for _ in range(c)]
+    elements = [n for n, c in zip(names, counts, strict=False) for _ in range(c)]
     zs: list[float] = []
     for line in lines[i + 1 : i + 1 + len(elements)]:
         v = [float(t) for t in line.split()[:3]]
@@ -156,7 +156,7 @@ def read_structure(path: Path) -> tuple[Any, Any, list[str]]:
     if lines[i].strip()[:1] in "sS":
         i += 1
     direct = lines[i].strip()[:1] in "dD"
-    elements = [n for n, c in zip(names, counts) for _ in range(c)]
+    elements = [n for n, c in zip(names, counts, strict=False) for _ in range(c)]
     xyz = np.array([[float(t) for t in line.split()[:3]] for line in lines[i + 1 : i + 1 + len(elements)]])
     frac = xyz if direct else (xyz * scale) @ np.linalg.inv(lattice)
     return lattice, frac % 1.0, elements
@@ -456,9 +456,11 @@ def check_edges(
     checks = [
         {"check": "frames read", "status": "PASS" if not missing else "FAIL",
          "detail": f"{len(read)} of {len(rows)}" + (f"; missing {missing[:10]}" if missing else "")},
-        {"check": f"band {bmax + 1} within {degenerate_ev} eV above the window", "status": "WARN" if near_above else "PASS",
+        {"check": f"band {bmax + 1} within {degenerate_ev} eV above the window",
+         "status": "WARN" if near_above else "PASS",
          "detail": f"{len(near_above)} frames"},
-        {"check": f"band {bmin - 1} within {degenerate_ev} eV below the window", "status": "WARN" if near_below else "PASS",
+        {"check": f"band {bmin - 1} within {degenerate_ev} eV below the window",
+         "status": "WARN" if near_below else "PASS",
          "detail": f"{len(near_below)} frames"},
         {"check": f"window band make-up drifts > {tvd_warn} from frame 1",
          "status": ("WARN" if changed else "PASS") if drifted else "PENDING",
@@ -630,7 +632,7 @@ def check_nac(
     add("EIGTXT ascending", "PASS" if ordered else "WARN", "per row" if ordered else "some rows not ascending")
 
     frames = []
-    for k, folder in _folders(campaign):
+    for _k, folder in _folders(campaign):
         ev = folder / "EIGENVAL"
         if not ev.is_file():
             frames.append(None)
@@ -642,9 +644,9 @@ def check_nac(
         a = frames[i] if i < len(frames) else None
         b = frames[i + 1] if i + 1 < len(frames) else None
         if a:
-            same.append(max(abs(x - y) for x, y in zip(r, a)))
+            same.append(max(abs(x - y) for x, y in zip(r, a, strict=False)))
         if a and b:
-            mid.append(max(abs(x - (y + z) / 2) for x, y, z in zip(r, a, b)))
+            mid.append(max(abs(x - (y + z) / 2) for x, y, z in zip(r, a, b, strict=False)))
     match = {"compared_rows": len(same), "max_diff_same_frame": max(same) if same else None,
              "max_diff_midpoint": max(mid) if mid else None}
     best = min((x for x in (match["max_diff_same_frame"], match["max_diff_midpoint"]) if x is not None), default=None)
@@ -652,7 +654,8 @@ def check_nac(
         add("energies match EIGENVAL", "WARN", "no snapshot EIGENVAL to compare")
     else:
         which = "row i = frame i+1" if best == match["max_diff_same_frame"] else "row i = mean of frames i+1, i+2"
-        add("energies match EIGENVAL", "PASS" if best <= energy_tol else ("WARN" if best <= 50 * energy_tol else "FAIL"),
+        energy_status = "PASS" if best <= energy_tol else ("WARN" if best <= 50 * energy_tol else "FAIL")
+        add("energies match EIGENVAL", energy_status,
             f"max |diff| {best:.3g} eV over {len(same)} rows ({which})")
         match["alignment"] = which
     stats["energy_match"] = match
@@ -685,7 +688,8 @@ def _cmd(args: argparse.Namespace) -> int:
                           frames=_frames(args.frames))
     else:
         out = check_nac(campaign, energy_tol=args.energy_tol)
-    _json({k: v for k, v in out.items() if k not in ("details",)} | {"details_frames": [d["frame"] for d in out.get("details", [])]})
+    details_frames = [d["frame"] for d in out.get("details", [])]
+    _json({k: v for k, v in out.items() if k not in ("details",)} | {"details_frames": details_frames})
     return {"PASS": 0, "WARN": 0}.get(out["status"], 3) if not args.strict else {"PASS": 0}.get(out["status"], 3)
 
 

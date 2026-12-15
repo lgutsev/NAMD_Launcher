@@ -95,7 +95,8 @@ def test_inicon_starts_distinct_and_at_least_two(campaign_dir: Path) -> None:
     (campaign_dir / "namd_campaign.yaml").write_text(text, encoding="utf-8")
     campaign = load_campaign(campaign_dir / "namd_campaign.yaml")
     result = generate_inicon(campaign)
-    starts = [int(line.split()[0]) for line in (campaign_dir / "nac" / "INICON").read_text(encoding="utf-8").splitlines()]
+    inicon = (campaign_dir / "nac" / "INICON").read_text(encoding="utf-8")
+    starts = [int(line.split()[0]) for line in inicon.splitlines()]
     assert sorted(starts) == list(range(2, 41))  # all 39 of [2, nsw=40]: DISH caps tmax at namd.nsw
     assert result["start_range"] == [2, 40]
     assert any("capped" in n for n in result["notes"])

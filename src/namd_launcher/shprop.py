@@ -185,7 +185,8 @@ def run_shprop(campaign: Campaign, *, force: bool = False, skip_incomplete: bool
         note += " -- low R^2: the run may be too short, or the decay is not single-exponential"
     if skipped:
         status = "WARN" if status == "PASS" else status
-        note += "; left out (incomplete): " + ", ".join(f"{s['file']} ({s['rows']} of {s['full_rows']} rows)" for s in skipped)
+        left_out = ", ".join(f"{s['file']} ({s['rows']} of {s['full_rows']} rows)" for s in skipped)
+        note += "; left out (incomplete): " + left_out
     audit = {"status": status, "summary": note, **payload}
     write_audit(namd_root, STAGE, audit)
     state = StateStore(campaign.root)
