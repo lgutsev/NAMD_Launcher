@@ -227,6 +227,27 @@ def _cmd_summary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pending(args: argparse.Namespace) -> int:
+    from .scfframes import pending_frames
+
+    result = pending_frames(
+        args.snapshots, first=args.first, last=args.last, digits=args.digits, move_partial=args.move_partial
+    )
+    if args.list:
+        for path in result["pending_paths"]:
+            print(path)
+    else:
+        print(json.dumps(result))
+    return 0
+
+
+def _cmd_hardlink(args: argparse.Namespace) -> int:
+    from .scfframes import hardlink_inputs
+
+    print(json.dumps(hardlink_inputs(args.snapshots, digits=args.digits)))
+    return 0
+
+
 @register
 def _register(commands: Any, add_campaign_option: Any) -> None:
     parser = commands.add_parser("scf", help="Summaries of the snapshot single points")
@@ -244,3 +265,17 @@ def _register(commands: Any, add_campaign_option: Any) -> None:
         help="comma-separated elements reported on their own in band_character (default Pb,I,Cl)",
     )
     summ.set_defaults(func=_cmd_summary)
+
+    pend = sub.add_parser("pending", help="Frames still to run in [first, last] (resumable single points)")
+    pend.add_argument("snapshots")
+    pend.add_argument("--first", type=int, required=True)
+    pend.add_argument("--last", type=int, required=True)
+    pend.add_argument("--digits", type=int, default=3)
+    pend.add_argument("--move-partial", action="store_true", help="move interrupted outputs to <frame>/partial_<UTC>/")
+    pend.add_argument("--list", action="store_true", help="print one pending folder path per line instead of JSON")
+    pend.set_defaults(func=_cmd_pending)
+
+    link = sub.add_parser("hardlink", help="Hard-link snapshots/{INCAR,KPOINTS,POTCAR} into every frame folder")
+    link.add_argument("snapshots")
+    link.add_argument("--digits", type=int, default=3)
+    link.set_defaults(func=_cmd_hardlink)
